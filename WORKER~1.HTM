@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>Worker Sign-In Sheet</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    :root {
+      --primary: #1a56db; --primary-dark: #1341b0;
+      --success: #057a55; --success-light: #def7ec;
+      --danger: #c81e1e; --danger-light: #fde8e8;
+      --warning: #b45309; --warning-light: #fef3c7;
+      --bg: #f3f4f6; --card: #ffffff; --border: #e5e7eb;
+      --text: #111827; --muted: #6b7280; --radius: 14px;
+    }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; padding-bottom: 80px; }
+
+    /* Header */
+    header { background: var(--primary); color: white; padding: 18px 24px 14px; position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
+    header h1 { font-size: 20px; font-weight: 700; }
+    header p  { font-size: 12px; opacity: 0.8; margin-top: 2px; }
+    #live-clock { font-size: 14px; font-weight: 600; margin-top: 3px; opacity: 0.95; }
+
+    /* Tabs */
+    .tabs { display: flex; background: white; border-bottom: 1px solid var(--border); position: sticky; top: 74px; z-index: 99; overflow-x: auto; }
+    .tab-btn { flex: 1; min-width: 85px; padding: 13px 6px; border: none; background: none; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; transition: all 0.2s; white-space: nowrap; }
+    .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+    .tab-btn .badge { display: inline-flex; align-items: center; justify-content: center; background: var(--primary); color: white; border-radius: 99px; font-size: 11px; font-weight: 700; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 4px; }
+    .tab-btn:not(.active) .badge { background: var(--muted); }
+
+    /* Panels */
+    .panel { display: none; padding: 18px 16px; max-width: 700px; margin: 0 auto; }
+    .panel.active { display: block; }
+
+    /* Cards */
+    .card { background: var(--card); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.07); }
+    .card h2 { font-size: 16px; font-weight: 700; margin-bottom: 14px; color: var(--text); }
+    .section-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); margin: 16px 0 10px; border-top: 1px solid var(--border); padding-top: 14px; }
+
+    /* Form */
+    label { display: block; font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 5px; }
+    input[type=text], input[type=time], select {
+      width: 100%; padding: 13px 14px; border: 2px solid var(--border); border-radius: 10px;
+      font-size: 16px; font-family: inherit; color: var(--text); background: white;
+      margin-bottom: 14px; transition: border-color 0.2s; -webkit-appearance: none;
+    }
+    input:focus, select:focus { outline: none; border-color: var(--primary); }
+    .input-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 480px) { .input-row { grid-template-columns: 1fr; } }
+
+    /* Toggle group */
+    .toggle-group { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+    .toggle-btn {
+      flex: 1; min-width: 80px; padding: 12px 10px; border: 2px solid var(--border);
+      border-radius: 10px; font-size: 14px; font-weight: 600; font-family: inherit;
+      background: white; color: var(--muted); cursor: pointer; text-align: center;
+      transition: all 0.15s;
+    }
+    .toggle-btn:active { transform: scale(0.97); }
+    .toggle-btn.selected-yes { border-color: var(--success); background: var(--success-light); color: var(--success); }
+    .toggle-btn.selected-no  { border-color: #9ca3af; background: #f9fafb; color: #374151; }
+
+    /* Buttons */
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 14px 22px; border: none; border-radius: 10px; font-size: 16px; font-weight: 700; font-family: inherit; cursor: pointer; transition: all 0.15s; width: 100%; }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-success { background: var(--success); color: white; }
+    .btn-danger  { background: var(--danger); color: white; }
+    .btn-outline { background: white; color: var(--primary); border: 2px solid var(--primary); }
+    .btn-gray    { background: #e5e7eb; color: var(--text); }
+
+    /* Alert */
+    .alert { padding: 12px 14px; border-radius: 10px; font-size: 14px; font-weight: 600; margin-bottom: 14px; display: none; }
+    .alert.success { background: var(--success-light); color: var(--success); display: block; }
+    .alert.error   { background: var(--danger-light);  color: var(--danger);  display: block; }
+
+    /* Records */
+    .record-item { background: var(--card); border-radius: var(--radius); padding: 13px 15px; margin-bottom: 9px; box-shadow: 0 1px 3px rgba(0,0,0,0.07); border-left: 4px solid var(--primary); }
+    .record-item.signed-out { border-left-color: var(--success); }
+    .record-item .name { font-size: 15px; font-weight: 700; }
+    .record-item .meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .record-item .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+    .tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+    .tag-blue   { background: #dbeafe; color: #1e40af; }
+    .tag-green  { background: var(--success-light); color: var(--success); }
+    .tag-orange { background: var(--warning-light); color: var(--warning); }
+    .tag-gray   { background: #f3f4f6; color: #374151; }
+    .tag-purple { background: #ede9fe; color: #5b21b6; }
+    .tag-yellow { background: #fef9c3; color: #854d0e; }
+
+    /* Stats */
+    .stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+    .stat-card { background: var(--card); border-radius: 12px; padding: 13px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.07); }
+    .stat-card .number { font-size: 26px; font-weight: 800; color: var(--primary); }
+    .stat-card .label  { font-size: 11px; color: var(--muted); margin-top: 2px; font-weight: 600; }
+
+    /* Filter */
+    .filter-bar { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+    .filter-bar input  { margin-bottom: 0; flex: 1; min-width: 140px; padding: 10px 12px; font-size: 14px; }
+    .filter-bar select { margin-bottom: 0; width: auto; padding: 10px 12px; font-size: 14px; flex: 0 0 auto; }
+
+    /* Sign-out */
+    #signout-results .record-item { cursor: pointer; }
+    #signout-btn-row { margin-top: 10px; display: none; }
+
+    /* Export */
+    .export-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .export-row .btn { flex: 1; min-width: 130px; }
+
+    /* Empty state */
+    .empty-state { text-align: center; padding: 36px 20px; color: var(--muted); }
+    .empty-state .icon { font-size: 44px; margin-bottom: 10px; }
+
+    /* Modals */
+    .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 200; align-items: center; justify-content: center; padding: 20px; }
+    .modal-overlay.open { display: flex; }
+    .modal { background: white; border-radius: var(--radius); padding: 22px; width: 100%; max-width: 400px; box-shadow: 0 10px 40px rgba(0,0,0,0.2); }
+    .modal h3 { font-size: 17px; font-weight: 700; margin-bottom: 10px; }
+    .modal p  { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+    .modal .btn-row { display: flex; gap: 10px; }
+    .modal .btn-row .btn { flex: 1; }
+
+    /* PIN */
+    #pin-display { font-size: 30px; letter-spacing: 8px; text-align: center; padding: 10px; font-weight: 700; color: var(--primary); min-height: 50px; }
+    .pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0; }
+    .pin-key { padding: 16px; font-size: 20px; font-weight: 700; border: 2px solid var(--border); border-radius: 10px; background: white; cursor: pointer; transition: all 0.1s; text-align: center; }
+    .pin-key:active { background: #dbeafe; border-color: var(--primary); }
+
+    /* Info box */
+    .info-box { background: #f0f9ff; border: 2px solid #bae6fd; border-radius: 10px; padding: 14px; margin-bottom: 14px; font-size: 13px; color: #0c4a6e; }
+    .info-box strong { display: block; margin-bottom: 4px; color: #0369a1; font-size: 14px; }
+
+    /* Signature pad */
+    .sig-wrap {
+      border: 2px solid var(--border); border-radius: 10px; background: #fafafa;
+      margin-bottom: 14px; overflow: hidden; position: relative;
+    }
+    .sig-wrap.has-sig { border-color: var(--success); }
+    .sig-wrap.sig-error { border-color: var(--danger); }
+    #sig-canvas {
+      display: block; width: 100%; height: 160px;
+      touch-action: none; cursor: crosshair;
+    }
+    .sig-placeholder {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; pointer-events: none;
+      color: #c0c7d0; gap: 6px;
+    }
+    .sig-placeholder .sig-icon { font-size: 28px; }
+    .sig-placeholder .sig-text { font-size: 13px; font-weight: 600; }
+    .sig-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 12px; border-top: 1px solid var(--border); background: #f9fafb;
+    }
+    .sig-toolbar span { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .sig-clear-btn {
+      padding: 6px 14px; border: 1.5px solid var(--border); border-radius: 7px;
+      background: white; font-size: 13px; font-weight: 600; color: var(--muted);
+      cursor: pointer; font-family: inherit;
+    }
+    .sig-clear-btn:active { background: #f3f4f6; }
+    /* Signature thumbnail in records */
+    .sig-thumb {
+      margin-top: 8px; border: 1px solid var(--border); border-radius: 8px;
+      background: white; max-width: 200px; max-height: 60px; display: block;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🗂️ NY Trade Labor Sign-In Sheet</h1>
+  <p>Worker check-in for labor reporting compliance</p>
+  <div id="live-clock"></div>
+</header>
+
+<nav class="tabs">
+  <button class="tab-btn active"  onclick="switchTab('signin',this)">✍️ Sign In</button>
+  <button class="tab-btn"         onclick="switchTab('signout',this)">🚪 Sign Out</button>
+  <button class="tab-btn"         onclick="switchTab('records',this)">📋 Records <span class="badge" id="rec-badge">0</span></button>
+  <button class="tab-btn"         onclick="switchTab('export',this)">⬇️ Export</button>
+</nav>
+
+<!-- ══════════ SIGN IN ══════════ -->
+<div class="panel active" id="panel-signin">
+  <div class="card">
+    <h2>Worker Sign-In</h2>
+    <div id="signin-alert" class="alert"></div>
+
+    <!-- Name -->
+    <div class="input-row">
+      <div>
+        <label for="first-name">First Name *</label>
+        <input type="text" id="first-name" placeholder="John" autocomplete="off" autocorrect="off" />
+      </div>
+      <div>
+        <label for="last-name">Last Name *</label>
+        <input type="text" id="last-name" placeholder="Smith" autocomplete="off" autocorrect="off" />
+      </div>
+    </div>
+
+    <!-- Employer -->
+    <label for="employer">Employer / Company *</label>
+    <input type="text" id="employer" placeholder="e.g. ABC Construction LLC" autocomplete="off" autocorrect="off" />
+
+    <!-- Trade Discipline -->
+    <label for="trade">Trade Discipline *</label>
+    <select id="trade">
+      <option value="">— Select trade discipline —</option>
+      <option>Carpenter</option>
+      <option>Concrete / General Laborer</option>
+      <option>Electrician / I&amp;C</option>
+      <option>Elevator / Conveying</option>
+      <option>Insulator</option>
+      <option>Ironworker</option>
+      <option>Mason</option>
+      <option>Millwright</option>
+      <option>Operator</option>
+      <option>Painter / Sealer</option>
+      <option>Plumber / Pipefitter</option>
+      <option>Roofer</option>
+      <option>Sheetmetal / HVAC</option>
+      <option>Truck Driver (Teamsters)</option>
+      <option>Other</option>
+    </select>
+    <div id="other-trade-wrap" style="display:none">
+      <label for="other-trade">Specify Trade *</label>
+      <input type="text" id="other-trade" placeholder="Enter trade / role" autocorrect="off" />
+    </div>
+
+    <!-- Time In -->
+    <label for="time-in">Time In</label>
+    <input type="time" id="time-in" />
+
+    <!-- Compliance Questions -->
+    <div class="section-label">Labor Compliance Questions</div>
+
+    <label>Is this worker from the <strong>10-County Local Area</strong>? *</label>
+    <div class="toggle-group" id="toggle-local">
+      <button class="toggle-btn" onclick="setToggle('local','yes',this)">✅ Yes — Local</button>
+      <button class="toggle-btn" onclick="setToggle('local','no',this)">❌ No — Not Local</button>
+    </div>
+
+    <label>Is this worker a <strong>New York State</strong> worker? *</label>
+    <div class="toggle-group" id="toggle-ny">
+      <button class="toggle-btn" onclick="setToggle('ny','yes',this)">✅ Yes — NY Worker</button>
+      <button class="toggle-btn" onclick="setToggle('ny','no',this)">❌ No — Out of State</button>
+    </div>
+
+    <label>Is this worker a <strong>DOL Certified Apprentice</strong>? *</label>
+    <div class="toggle-group" id="toggle-apprentice">
+      <button class="toggle-btn" onclick="setToggle('apprentice','yes',this)">✅ Yes — Apprentice</button>
+      <button class="toggle-btn" onclick="setToggle('apprentice','no',this)">❌ No — Journey/Other</button>
+    </div>
+
+    <label>Is this worker a <strong>Union Member</strong>? *</label>
+    <div class="toggle-group" id="toggle-union">
+      <button class="toggle-btn" onclick="setToggle('union','yes',this)">✅ Yes — Union</button>
+      <button class="toggle-btn" onclick="setToggle('union','no',this)">❌ No — Non-Union</button>
+    </div>
+
+    <!-- Signature -->
+    <div class="section-label">Worker Signature</div>
+    <label>Sign below to confirm accuracy of information *</label>
+    <div class="sig-wrap" id="sig-wrap">
+      <canvas id="sig-canvas"></canvas>
+      <div class="sig-placeholder" id="sig-placeholder">
+        <span class="sig-icon">✍️</span>
+        <span class="sig-text">Sign here with your finger</span>
+      </div>
+    </div>
+    <div class="sig-toolbar">
+      <span id="sig-status">No signature yet</span>
+      <button class="sig-clear-btn" onclick="clearSignature()">🗑️ Clear</button>
+    </div>
+
+    <button class="btn btn-primary" style="margin-top:6px" onclick="submitSignIn()">✅ Complete Sign-In</button>
+  </div>
+</div>
+
+<!-- ══════════ SIGN OUT ══════════ -->
+<div class="panel" id="panel-signout">
+  <div class="card">
+    <h2>Worker Sign-Out</h2>
+    <div id="signout-alert" class="alert"></div>
+    <label for="search-name">Search by Name</label>
+    <input type="text" id="search-name" placeholder="Type first or last name…" oninput="searchWorkers()" autocomplete="off" autocorrect="off" />
+    <div id="signout-results"></div>
+    <div id="signout-btn-row">
+      <label for="time-out">Time Out</label>
+      <input type="time" id="time-out" style="margin-bottom:12px" />
+      <button class="btn btn-success" onclick="submitSignOut()">🚪 Confirm Sign-Out</button>
+      <button class="btn btn-gray" style="margin-top:10px" onclick="clearSignoutSelection()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ RECORDS ══════════ -->
+<div class="panel" id="panel-records">
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="number" id="stat-total">0</div>
+      <div class="label">Total Sign-Ins</div>
+    </div>
+    <div class="stat-card">
+      <div class="number" id="stat-active" style="color:#057a55">0</div>
+      <div class="label">Active On-Site</div>
+    </div>
+    <div class="stat-card">
+      <div class="number" id="stat-local" style="color:#1a56db">0</div>
+      <div class="label">Local Workers</div>
+    </div>
+  </div>
+  <div class="filter-bar">
+    <input type="text" id="filter-text" placeholder="🔍 Search name or trade…" oninput="renderRecords()" />
+    <select id="filter-status" onchange="renderRecords()">
+      <option value="">All</option>
+      <option value="active">Active</option>
+      <option value="out">Signed Out</option>
+    </select>
+  </div>
+  <div id="records-list"></div>
+</div>
+
+<!-- ══════════ EXPORT ══════════ -->
+<div class="panel" id="panel-export">
+  <div class="card">
+    <h2>Export to CSV</h2>
+    <p style="font-size:14px;color:var(--muted);margin-bottom:14px">Download records formatted for the NY Trade Labor Reporting Template.</p>
+    <div class="export-row">
+      <button class="btn btn-primary" onclick="exportCSV()">⬇️ All Records</button>
+      <button class="btn btn-outline" onclick="exportToday()">📅 Today Only</button>
+    </div>
+  </div>
+  <div class="info-box">
+    <strong>📊 CSV Columns Match Spreadsheet</strong>
+    Date · First Name · Last Name · Employer · Trade Discipline · Time In · Time Out · Hours Worked · Local Worker (10-County) · NY State Worker · DOL Apprentice · Union Member
+  </div>
+  <div class="card">
+    <h2>Manage Data</h2>
+    <p style="font-size:14px;color:var(--muted);margin-bottom:14px">Clear all records. <strong>Export first — this cannot be undone.</strong></p>
+    <button class="btn btn-danger" onclick="promptClear()">🗑️ Clear All Records</button>
+  </div>
+</div>
+
+<!-- Confirm Modal -->
+<div class="modal-overlay" id="confirm-modal">
+  <div class="modal">
+    <h3 id="modal-title">Are you sure?</h3>
+    <p id="modal-body">This action cannot be undone.</p>
+    <div class="btn-row">
+      <button class="btn btn-gray" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-danger" id="modal-confirm-btn">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- PIN Modal -->
+<div class="modal-overlay" id="pin-modal">
+  <div class="modal">
+    <h3>Admin PIN Required</h3>
+    <p>Enter the 4-digit PIN to clear all records.</p>
+    <div id="pin-display">_ _ _ _</div>
+    <div class="pin-pad" id="pin-pad"></div>
+    <div class="btn-row">
+      <button class="btn btn-gray" onclick="closePinModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── CONFIG ──
+const ADMIN_PIN = '1234'; // Change this PIN
+
+// ── STATE ──
+let records = JSON.parse(localStorage.getItem('signin_records_ny') || '[]');
+let selectedRecordId = null;
+let pinBuffer = '';
+const toggleState = { local: null, ny: null, apprentice: null, union: null };
+
+// ── CLOCK ──
+function updateClock() {
+  const now = new Date();
+  document.getElementById('live-clock').textContent =
+    now.toLocaleDateString('en-US', { weekday:'long', month:'long', day:'numeric', year:'numeric' }) +
+    '  ·  ' + now.toLocaleTimeString('en-US', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+}
+setInterval(updateClock, 1000); updateClock();
+
+// ── TABS ──
+function switchTab(name, btn) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('panel-' + name).classList.add('active');
+  btn.classList.add('active');
+  if (name === 'records') renderRecords();
+  if (name === 'signout') { document.getElementById('search-name').value = ''; searchWorkers(); }
+}
+
+// ── HELPERS ──
+function save() { localStorage.setItem('signin_records_ny', JSON.stringify(records)); }
+function todayStr() { return new Date().toLocaleDateString('en-US', { year:'numeric', month:'2-digit', day:'2-digit' }); }
+function currentTimeVal() { const d = new Date(); return d.getHours().toString().padStart(2,'0') + ':' + d.getMinutes().toString().padStart(2,'0'); }
+function formatTime(t) {
+  if (!t) return '—';
+  const [h, m] = t.split(':').map(Number);
+  return ((h % 12) || 12) + ':' + String(m).padStart(2,'0') + ' ' + (h >= 12 ? 'PM' : 'AM');
+}
+function calcHours(inT, outT) {
+  if (!inT || !outT) return '';
+  const toMin = t => { const [h,m] = t.split(':').map(Number); return h*60+m; };
+  const diff = toMin(outT) - toMin(inT);
+  if (diff <= 0) return '';
+  return Math.floor(diff/60) + 'h ' + (diff%60 > 0 ? (diff%60) + 'm' : '');
+}
+function calcDecimalHours(inT, outT) {
+  if (!inT || !outT) return '';
+  const toMin = t => { const [h,m] = t.split(':').map(Number); return h*60+m; };
+  const diff = toMin(outT) - toMin(inT);
+  if (diff <= 0) return '';
+  return (diff / 60).toFixed(2);
+}
+function showAlert(id, type, msg) {
+  const el = document.getElementById(id);
+  el.className = 'alert ' + type; el.textContent = msg;
+  setTimeout(() => { el.className = 'alert'; }, 4000);
+}
+
+// Set default time
+document.getElementById('time-in').value = currentTimeVal();
+document.getElementById('time-out').value = currentTimeVal();
+
+// ── TOGGLE BUTTONS ──
+function setToggle(key, val, btn) {
+  toggleState[key] = val;
+  const group = document.getElementById('toggle-' + key);
+  group.querySelectorAll('.toggle-btn').forEach(b => b.classList.remove('selected-yes','selected-no'));
+  btn.classList.add(val === 'yes' ? 'selected-yes' : 'selected-no');
+}
+
+// Other trade toggle
+document.getElementById('trade').addEventListener('change', function() {
+  document.getElementById('other-trade-wrap').style.display = this.value === 'Other' ? 'block' : 'none';
+});
+
+// ── SIGN IN ──
+function submitSignIn() {
+  const first    = document.getElementById('first-name').value.trim();
+  const last     = document.getElementById('last-name').value.trim();
+  const employer = document.getElementById('employer').value.trim();
+  let   trade    = document.getElementById('trade').value;
+  const timeIn   = document.getElementById('time-in').value;
+
+  if (!first)    return showAlert('signin-alert', 'error', 'Please enter a first name.');
+  if (!last)     return showAlert('signin-alert', 'error', 'Please enter a last name.');
+  if (!employer) return showAlert('signin-alert', 'error', 'Please enter an employer / company name.');
+  if (!trade)    return showAlert('signin-alert', 'error', 'Please select a trade discipline.');
+  if (trade === 'Other') {
+    trade = document.getElementById('other-trade').value.trim();
+    if (!trade) return showAlert('signin-alert', 'error', 'Please specify the trade.');
+  }
+  if (toggleState.local      === null) return showAlert('signin-alert', 'error', 'Please answer: Is this worker from the 10-County Local Area?');
+  if (toggleState.ny         === null) return showAlert('signin-alert', 'error', 'Please answer: Is this worker a New York State worker?');
+  if (toggleState.apprentice === null) return showAlert('signin-alert', 'error', 'Please answer: Is this worker a DOL Certified Apprentice?');
+  if (toggleState.union      === null) return showAlert('signin-alert', 'error', 'Please answer: Is this worker a Union Member?');
+  if (!sigHasContent()) {
+    document.getElementById('sig-wrap').classList.add('sig-error');
+    return showAlert('signin-alert', 'error', 'Please provide a signature before signing in.');
+  }
+
+  const record = {
+    id: Date.now(),
+    date: todayStr(),
+    firstName: first,
+    lastName: last,
+    fullName: first + ' ' + last,
+    employer,
+    trade,
+    timeIn: timeIn || currentTimeVal(),
+    timeOut: null,
+    isLocal:      toggleState.local      === 'yes',
+    isNY:         toggleState.ny         === 'yes',
+    isApprentice: toggleState.apprentice === 'yes',
+    isUnion:      toggleState.union      === 'yes',
+    signature:    getSigDataURL(),
+  };
+
+  records.unshift(record);
+  save(); updateBadge();
+  showAlert('signin-alert', 'success', `✅ ${record.fullName} signed in at ${formatTime(record.timeIn)}`);
+
+  // Reset form
+  document.getElementById('first-name').value = '';
+  document.getElementById('last-name').value = '';
+  document.getElementById('employer').value = '';
+  document.getElementById('trade').value = '';
+  document.getElementById('other-trade').value = '';
+  document.getElementById('other-trade-wrap').style.display = 'none';
+  document.getElementById('time-in').value = currentTimeVal();
+  toggleState.local = toggleState.ny = toggleState.apprentice = toggleState.union = null;
+  document.querySelectorAll('.toggle-btn').forEach(b => b.classList.remove('selected-yes','selected-no'));
+  clearSignature();
+}
+
+// ── SIGN OUT ──
+function searchWorkers() {
+  const query = document.getElementById('search-name').value.trim().toLowerCase();
+  const container = document.getElementById('signout-results');
+  clearSignoutSelection(true);
+  if (!query) { container.innerHTML = ''; return; }
+
+  const matches = records.filter(r =>
+    !r.timeOut && (r.firstName.toLowerCase().includes(query) || r.lastName.toLowerCase().includes(query))
+  );
+
+  if (!matches.length) {
+    container.innerHTML = `<p style="color:var(--muted);font-size:14px;padding:8px 0">No active workers found matching "${query}"</p>`;
+    return;
+  }
+  container.innerHTML = matches.map(r => `
+    <div class="record-item" onclick="selectWorker(${r.id})" id="sres-${r.id}">
+      <div class="name">${r.fullName}</div>
+      <div class="meta">${r.trade} · ${r.employer}</div>
+      <div class="tags"><span class="tag tag-blue">In: ${formatTime(r.timeIn)}</span></div>
+    </div>
+  `).join('');
+}
+
+function selectWorker(id) {
+  selectedRecordId = id;
+  document.querySelectorAll('#signout-results .record-item').forEach(el => {
+    el.style.outline = ''; el.style.background = '';
+  });
+  const el = document.getElementById('sres-' + id);
+  if (el) { el.style.outline = '2px solid var(--primary)'; el.style.background = '#eff6ff'; }
+  document.getElementById('signout-btn-row').style.display = 'block';
+  document.getElementById('time-out').value = currentTimeVal();
+}
+
+function clearSignoutSelection(silent) {
+  selectedRecordId = null;
+  document.getElementById('signout-btn-row').style.display = 'none';
+  if (!silent) {
+    document.getElementById('search-name').value = '';
+    document.getElementById('signout-results').innerHTML = '';
+  }
+}
+
+function submitSignOut() {
+  if (!selectedRecordId) return;
+  const timeOut = document.getElementById('time-out').value;
+  const rec = records.find(r => r.id === selectedRecordId);
+  if (!rec) return;
+  rec.timeOut = timeOut || currentTimeVal();
+  save(); updateBadge();
+  showAlert('signout-alert', 'success', `✅ ${rec.fullName} signed out at ${formatTime(rec.timeOut)}`);
+  clearSignoutSelection();
+}
+
+// ── RECORDS ──
+function renderRecords() {
+  const filterText   = (document.getElementById('filter-text').value || '').toLowerCase();
+  const filterStatus = document.getElementById('filter-status').value;
+  let filtered = records.filter(r => {
+    const matchName = !filterText || r.fullName.toLowerCase().includes(filterText) || r.trade.toLowerCase().includes(filterText) || (r.employer||'').toLowerCase().includes(filterText);
+    const matchStatus = !filterStatus || (filterStatus === 'active' && !r.timeOut) || (filterStatus === 'out' && r.timeOut);
+    return matchName && matchStatus;
+  });
+
+  document.getElementById('stat-total').textContent  = records.length;
+  document.getElementById('stat-active').textContent = records.filter(r => !r.timeOut).length;
+  document.getElementById('stat-local').textContent  = records.filter(r => r.isLocal).length;
+
+  const container = document.getElementById('records-list');
+  if (!filtered.length) {
+    container.innerHTML = `<div class="empty-state"><div class="icon">📋</div><p>${records.length ? 'No records match your filter.' : 'No sign-ins yet.'}</p></div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map(r => `
+    <div class="record-item ${r.timeOut ? 'signed-out' : ''}">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start">
+        <div>
+          <div class="name">${r.fullName}</div>
+          <div class="meta">${r.trade} · ${r.employer || ''}</div>
+          <div class="meta">${r.date}</div>
+        </div>
+        ${!r.timeOut
+          ? `<span class="tag tag-blue" style="align-self:flex-start">ON SITE</span>`
+          : `<span class="tag tag-green" style="align-self:flex-start">OUT${calcHours(r.timeIn,r.timeOut) ? ' · '+calcHours(r.timeIn,r.timeOut) : ''}</span>`
+        }
+      </div>
+      <div class="tags" style="margin-top:8px">
+        <span class="tag tag-blue">In: ${formatTime(r.timeIn)}</span>
+        ${r.timeOut ? `<span class="tag tag-green">Out: ${formatTime(r.timeOut)}</span>` : ''}
+        ${r.isLocal      ? `<span class="tag tag-purple">📍 Local</span>`        : `<span class="tag tag-gray">Not Local</span>`}
+        ${r.isNY         ? `<span class="tag tag-orange">🗽 NY Worker</span>`    : `<span class="tag tag-gray">Out-of-State</span>`}
+        ${r.isApprentice ? `<span class="tag tag-yellow">🎓 Apprentice</span>`   : ''}
+        ${r.isUnion      ? `<span class="tag tag-green">🔗 Union</span>`         : ''}
+      </div>
+      ${r.signature ? `<img class="sig-thumb" src="${r.signature}" alt="Signature" />` : ''}
+    </div>
+  `).join('');
+}
+
+function updateBadge() {
+  document.getElementById('rec-badge').textContent = records.length;
+}
+updateBadge();
+
+// ── EXPORT ──
+function yesNo(v) { return v ? 'Yes' : 'No'; }
+
+function buildCSV(rows) {
+  const headers = [
+    'Date', 'First Name', 'Last Name', 'Full Name', 'Employer / Company',
+    'Trade Discipline', 'Time In', 'Time Out', 'Hours Worked (Decimal)',
+    'Local Worker (10-County)', 'NY State Worker', 'DOL Certified Apprentice', 'Union Member'
+  ];
+  const escape = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const lines = [headers.join(',')];
+  rows.forEach(r => {
+    lines.push([
+      escape(r.date),
+      escape(r.firstName),
+      escape(r.lastName),
+      escape(r.fullName),
+      escape(r.employer),
+      escape(r.trade),
+      escape(formatTime(r.timeIn)),
+      escape(r.timeOut ? formatTime(r.timeOut) : ''),
+      escape(calcDecimalHours(r.timeIn, r.timeOut)),
+      escape(yesNo(r.isLocal)),
+      escape(yesNo(r.isNY)),
+      escape(yesNo(r.isApprentice)),
+      escape(yesNo(r.isUnion))
+    ].join(','));
+  });
+  return lines.join('\n');
+}
+
+function downloadCSV(csv, filename) {
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a); URL.revokeObjectURL(url);
+}
+
+function exportCSV()   {
+  if (!records.length) return alert('No records to export.');
+  downloadCSV(buildCSV(records), 'ny-labor-signin-all.csv');
+}
+function exportToday() {
+  const today = todayStr();
+  const rows = records.filter(r => r.date === today);
+  if (!rows.length) return alert('No records for today.');
+  downloadCSV(buildCSV(rows), 'ny-labor-signin-' + today.replace(/\//g,'-') + '.csv');
+}
+
+// ── CLEAR / PIN ──
+function promptClear() {
+  pinBuffer = ''; updatePinDisplay(); buildPinPad();
+  document.getElementById('pin-modal').classList.add('open');
+}
+function closePinModal() { document.getElementById('pin-modal').classList.remove('open'); pinBuffer = ''; }
+function buildPinPad() {
+  const keys = ['1','2','3','4','5','6','7','8','9','⌫','0','✓'];
+  document.getElementById('pin-pad').innerHTML = keys.map(k =>
+    `<div class="pin-key" onclick="pinKey('${k}')">${k}</div>`
+  ).join('');
+}
+function updatePinDisplay() {
+  document.getElementById('pin-display').textContent =
+    ('●'.repeat(pinBuffer.length) + '_'.repeat(4 - pinBuffer.length)).split('').join(' ');
+}
+function pinKey(k) {
+  if (k === '⌫') { pinBuffer = pinBuffer.slice(0,-1); updatePinDisplay(); }
+  else if (k === '✓') checkPin();
+  else if (pinBuffer.length < 4) { pinBuffer += k; updatePinDisplay(); if (pinBuffer.length === 4) checkPin(); }
+}
+function checkPin() {
+  if (pinBuffer === ADMIN_PIN) {
+    closePinModal();
+    showConfirmModal('Clear All Records?',
+      `Permanently delete all ${records.length} records. Export first if needed.`,
+      () => { records = []; save(); updateBadge(); renderRecords(); });
+  } else {
+    document.getElementById('pin-display').style.color = 'var(--danger)';
+    setTimeout(() => { pinBuffer = ''; updatePinDisplay(); document.getElementById('pin-display').style.color = 'var(--primary)'; }, 800);
+  }
+}
+
+// ── SIGNATURE PAD ──
+(function() {
+  const canvas = document.getElementById('sig-canvas');
+  const ctx    = canvas.getContext('2d');
+  const wrap   = document.getElementById('sig-wrap');
+  const placeholder = document.getElementById('sig-placeholder');
+  const statusEl    = document.getElementById('sig-status');
+  let drawing = false;
+  let hasSig  = false;
+
+  function resize() {
+    const ratio = window.devicePixelRatio || 1;
+    const rect  = canvas.getBoundingClientRect();
+    canvas.width  = rect.width  * ratio;
+    canvas.height = rect.height * ratio;
+    ctx.scale(ratio, ratio);
+    ctx.strokeStyle = '#1a1a2e';
+    ctx.lineWidth   = 2.5;
+    ctx.lineCap     = 'round';
+    ctx.lineJoin    = 'round';
+  }
+
+  function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const src  = e.touches ? e.touches[0] : e;
+    return { x: src.clientX - rect.left, y: src.clientY - rect.top };
+  }
+
+  function onStart(e) {
+    e.preventDefault();
+    drawing = true;
+    const p = getPos(e);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    if (!hasSig) {
+      hasSig = true;
+      placeholder.style.display = 'none';
+      wrap.classList.remove('sig-error');
+      wrap.classList.add('has-sig');
+      statusEl.textContent = 'Signature captured ✓';
+      statusEl.style.color = 'var(--success)';
+    }
+  }
+  function onMove(e) {
+    if (!drawing) return;
+    e.preventDefault();
+    const p = getPos(e);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+  }
+  function onEnd(e) { drawing = false; ctx.beginPath(); }
+
+  canvas.addEventListener('mousedown',  onStart, { passive: false });
+  canvas.addEventListener('mousemove',  onMove,  { passive: false });
+  canvas.addEventListener('mouseup',    onEnd);
+  canvas.addEventListener('mouseleave', onEnd);
+  canvas.addEventListener('touchstart', onStart, { passive: false });
+  canvas.addEventListener('touchmove',  onMove,  { passive: false });
+  canvas.addEventListener('touchend',   onEnd);
+
+  // Expose globals
+  window.clearSignature = function() {
+    resize();
+    hasSig = false;
+    placeholder.style.display = '';
+    wrap.classList.remove('has-sig','sig-error');
+    statusEl.textContent = 'No signature yet';
+    statusEl.style.color = '';
+  };
+  window.sigHasContent = function() { return hasSig; };
+  window.getSigDataURL = function() {
+    return hasSig ? canvas.toDataURL('image/png') : null;
+  };
+
+  // Init
+  resize();
+  window.addEventListener('resize', () => { if (!hasSig) resize(); });
+})();
+
+// ── CONFIRM MODAL ──
+let pendingAction = null;
+function showConfirmModal(title, body, action) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').textContent  = body;
+  pendingAction = action;
+  document.getElementById('confirm-modal').classList.add('open');
+}
+function closeModal() { document.getElementById('confirm-modal').classList.remove('open'); pendingAction = null; }
+document.getElementById('modal-confirm-btn').addEventListener('click', () => { if (pendingAction) pendingAction(); closeModal(); });
+</script>
+</body>
+</html>
